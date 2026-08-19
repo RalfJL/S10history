@@ -1,3 +1,4 @@
+#include <unistd.h>
 //============================================================================
 // Name        : S10history.cpp
 // Author      : Ralf Lehmann
@@ -24,6 +25,9 @@
 #include <stdlib.h>
 #include <time.h>
 #include <cstdlib>
+#include <netdb.h>
+#include <arpa/inet.h>
+
 #define RLOG_COMPONENT S10history
 #include <rlog/rlog.h>
 #include <rlog/StdioNode.h>
@@ -41,7 +45,7 @@ int debug = 0;    // no debug output by default
 
 int usage(const char *errstr) {
 	cerr << errstr << endl;
-	cerr << "Usage: " << progname << " [OPTIONS] -u user -p password -a aes-password -i ip-addr" << endl;
+	cerr << "Usage: " << progname << " [OPTIONS] -u user -p password -a aes-password [-i ip-addr | -H hostname]" << endl;
 	cerr << "This program reads historical data from a E3DC/S10 and prints it" << endl;
 	cerr << "[-y year] [-m month] -d day prints data of the given day; details every 15 minutes" << endl;
 	cerr << "[-y year] -m month          prints data of the given month; details once per day" << endl;
@@ -52,6 +56,7 @@ int usage(const char *errstr) {
 	cerr << "--aes aes-password       password for AES encryption (mandatory)" << endl;
 	cerr << "--AES env-variable       password for AES encryption is in ENV variable (mandatory)" << endl;
 	cerr << "--ip  IP-addr			  IP address of S10 solar power station" << endl;
+	cerr << "--host  Hostname   	  Hostname of S10 solar power station" << endl;
 	cerr << "Options:" << endl;
 	cerr << "--version      version string" << endl;
 	cerr << "--help         this message" << endl;
@@ -69,6 +74,7 @@ int usage(const char *errstr) {
 int main(int argc, char *argv[]) {
 	progname = argv[0];    // save program name
 
+	struct hostent *hp;
 	time_t rawtime;        // used for time calculation
 	time(&rawtime);        // get current time to complete time arguments
 	//struct tm *l = localtime(&rawtime);
@@ -89,6 +95,9 @@ int main(int argc, char *argv[]) {
 	char * password = 0; // password
 	char * aes = 0; 	// aes password
 
+	// S10 host name
+	char * host= NULL;
+
 	// S10 ip addr
 	char * ip = 0;		// ip
 	int service = 5033; // service port number of RSCP server S10
@@ -102,7 +111,7 @@ int main(int argc, char *argv[]) {
 	required_argument, 0, 'd' }, { "user",
 	required_argument, 0, 'u' }, { "password", required_argument, 0, 'p' }, { "Password",
 	required_argument, 0, 'P' }, { "aes", required_argument, 0, 'a' }, { "AES", required_argument, 0, 'A' }, { "Debug", required_argument, 0, 'D' },
-			{ "help", no_argument, 0, 'h' }, { "utc", no_argument, 0, 'U' }, { "ip", required_argument, 0, 'i' }, { "service", required_argument, 0, 's' }, { "brief", no_argument,
+			{ "help", no_argument, 0, 'h' }, { "utc", no_argument, 0, 'U' }, { "ip", required_argument, 0, 'i' }, { "host", required_argument, 0, 'H' },{ "service", required_argument, 0, 's' }, { "brief", no_argument,
 					0, 'b' }, };
 
 	// process arguments
@@ -113,7 +122,7 @@ int main(int argc, char *argv[]) {
 	// turn off getopt error message
 	// opterr=1;
 	while (iarg != -1) {
-		iarg = getopt_long(argc, argv, "vhUy:m:d:u:p:P:d:D:A:a:i:s:b", longopts, &index);
+		iarg = getopt_long(argc, argv, "vhUy:m:d:u:p:P:d:D:A:a:i:H:s:b", longopts, &index);
 		switch (iarg) {
 		case 'h':
 			return usage("");
@@ -123,7 +132,7 @@ int main(int argc, char *argv[]) {
 			return 0;
 			break;
 		case 'U':
-			putenv("TZ=UTC");
+			putenv((char *)"TZ=UTC");
 			break;
 		case 'b':
 			brief = true;
@@ -195,6 +204,9 @@ int main(int argc, char *argv[]) {
 		case 'i':
 			ip = optarg;
 			break;
+		case 'H':
+			host = optarg;
+			break;
 		case 'D':
 			debug = atoi(optarg);
 			stdLog.subscribeTo(GetGlobalChannel("info"));
@@ -209,6 +221,20 @@ int main(int argc, char *argv[]) {
 	if (!user || !password || !aes) {
 		return usage("ERROR: user name, password and aes key must be given");
 	}
+
+	
+	if (host) {
+		if (ip)
+			return usage("ERROR: either -i or -H must be specified");
+
+		if ( (hp=gethostbyname(host)) == NULL)
+			return usage("ERROR: host cannot be resolved");
+		
+		if ( (ip = inet_ntoa(*(struct in_addr *)hp->h_addr)) == NULL)
+			return usage("ERROR: ip address cannot be determind for given host");
+		
+	}
+
 	if (!ip) {
 		return usage("ERROR: no S10 address given");
 	}
